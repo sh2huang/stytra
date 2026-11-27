@@ -6,7 +6,7 @@ from PyQt5.QtGui import QBrush, QColor, QPainter, QPainterPath
 
 
 E10_LOOM_END_DEG = 60.0
-E10_UPPER_ELEVATION_DEG = 34.0
+E10_UPPER_ELEVATION_DEG = 33.0
 
 
 class LoomAlignmentPattern:
