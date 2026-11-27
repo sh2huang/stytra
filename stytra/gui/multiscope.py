@@ -16,6 +16,7 @@ from PyQt5.QtWidgets import (
     QSpacerItem,
     QGroupBox,
     QCheckBox,
+    QScrollArea,
     QSizePolicy,
 )
 
@@ -184,8 +185,10 @@ class MultiStreamPlot(QWidget):
         )
 
     def refresh_streams(self):
-        for accumulator, sel_columns in self.accumulators:
-            pass
+        accumulators = self.accumulators
+        self.remove_streams()
+        for accumulator in accumulators:
+            self.add_stream(accumulator)
 
     def add_stream(self, accumulator: DataFrameAccumulator, header_items=None):
         """Adds a data collector stream to the plot:
@@ -203,17 +206,21 @@ class MultiStreamPlot(QWidget):
 
         """
         try:
-            if header_items is None:
-                if accumulator.plot_columns is not None:
-                    header_items = accumulator.plot_columns
-                else:
-                    header_items = accumulator.columns[1:]  # first column is always t
-            self.colors = self.get_colors(len(self.stream_items) + len(header_items))
-            self.accumulators.append(accumulator)
-            self.selected_columns.append(header_items)
+            available = accumulator.columns[1:]
         except ValueError:
-            return
+            return  # Tracking and estimator columns are known after their first sample.
+        if header_items is None:
+            header_items = accumulator.plot_columns
+        header_items = (
+            available if header_items is None
+            else [name for name in header_items if name in available]
+        )
+        self.accumulators.append(accumulator)
+        self.selected_columns.append(header_items)
         self.bounds.append(None)
+        if not header_items:
+            return
+        self.colors = self.get_colors(len(self.stream_items) + len(header_items))
         i_curve = len(self.stream_items)
 
         for header_item in header_items:
@@ -259,6 +266,7 @@ class MultiStreamPlot(QWidget):
         self.selected_columns = []
         self.accumulators = []
         self.bounds = []
+        self.plotContainer.setYRange(-0.1, 0.1)
 
     def _set_labels(self, labels, values=None, precision=3):
         if values is None:
@@ -309,7 +317,8 @@ class MultiStreamPlot(QWidget):
             zip(self.accumulators, self.selected_columns)
         ):
 
-            # try:
+            if not sel_cols:
+                continue
             # difference from data accumulator time and now in seconds:
             delta_t = (self.experiment.t0 - current_time).total_seconds()
             data_frame = acc.get_last_t(self.time_past)
@@ -334,11 +343,12 @@ class MultiStreamPlot(QWidget):
             for id, col in enumerate(sel_cols):
                 # Exclude nans from calculation of percentile boundaries:
                 d = data_frame[col].values
-                if d.dtype != np.float64:
+                if d.dtype.kind not in "biuf":
                     continue
+                d = d.astype(float, copy=False)
                 b = ~np.isnan(d)
                 if np.any(b):
-                    non_nan_data = data_frame[col][b]
+                    non_nan_data = d[b]
                     new_bounds[id, :] = np.percentile(non_nan_data, (0.5, 99.5), 0)
                     # if the bounds are the same, set arbitrary ones
                     if new_bounds[id, 0] == new_bounds[id, 1]:
@@ -440,32 +450,27 @@ class StreamPlotConfig(QWidget):
     def __init__(self, sp: MultiStreamPlot):
         super().__init__()
         self.sp = sp
-        self.main_layout = QVBoxLayout()
-        self.setLayout(self.main_layout)
-        self.accs = sp.accumulators
-        self.checkboxes = []
+        layout = QVBoxLayout(self)
+        scroll = QScrollArea()
+        scroll.setWidgetResizable(True)
+        content = QWidget()
+        groups = QVBoxLayout(content)
+        scroll.setWidget(content)
+        layout.addWidget(scroll)
 
         for ac, sel_col in zip(sp.accumulators, sp.selected_columns):
-            acccheck = []
             gb = QGroupBox(ac.name)
             gb.setLayout(QVBoxLayout())
-            for i_it, item in enumerate(ac.columns[1:]):
+            for item in ac.columns[1:]:
                 chk = QCheckBox(item)
                 chk.setChecked(item in sel_col)
-                chk.stateChanged.connect(self.refresh_plots)
-                acccheck.append(chk)
+                chk.stateChanged.connect(lambda _, a=ac, g=gb: self.select_columns(a, g))
                 gb.layout().addWidget(chk)
-            self.checkboxes.append(acccheck)
-            self.main_layout.addWidget(gb)
+            groups.addWidget(gb)
 
-    def refresh_plots(self):
-        self.sp.remove_streams()
-        for chkboxes, ac in zip(self.checkboxes, self.accs):
-            sel_headers = []
-            for item, chk in zip(ac.columns[1:], chkboxes):
-                if chk.isChecked():
-                    sel_headers.append(item)
-            self.sp.add_stream(ac, sel_headers)
+    def select_columns(self, accumulator, group):
+        accumulator.plot_columns = [c.text() for c in group.findChildren(QCheckBox) if c.isChecked()]
+        self.sp.refresh_streams()
 
 
 class FrameratePlot(MultiStreamPlot):

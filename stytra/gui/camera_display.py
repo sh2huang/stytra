@@ -365,6 +365,52 @@ class TailTrackingSelection(CameraSelection):
         return (tsx, tsy), (tlx, tly)
 
 
+class TailHeartTrackingSelection(TailTrackingSelection):
+    def __init__(self, **kwargs):
+        super().__init__(**kwargs)
+        self.heart_params = self.experiment.pipeline.hearttrack._params
+        self.diagnostics = self.experiment.pipeline.all_params["diagnostics"]
+
+        self.roi_heart = pg.RectROI((0, 0), (1, 1), pen=pg.mkPen("y", width=2))
+        self.roi_heart.hide()
+        self.display_area.addItem(self.roi_heart)
+        self.roi_heart.sigRegionChangeFinished.connect(self.save_heart_roi)
+        self.heart_roi_state = None
+
+    def retrieve_image(self):
+        super().retrieve_image()
+        if self.current_image is None:
+            return
+        shape = self.current_image.shape[:2]
+        bounds = tuple(self.heart_params.roi_bounds)
+        editable = self.diagnostics.image == "unprocessed"
+        state = (shape, bounds, editable)
+        if state == self.heart_roi_state:
+            return
+        self.heart_roi_state = state
+
+        height, width = shape
+        left, top, right, bottom = bounds
+        self.roi_heart.setPos((left * width, top * height), finish=False)
+        self.roi_heart.setSize(
+            ((right - left) * width, (bottom - top) * height), finish=False
+        )
+        self.roi_heart.translatable = editable
+        for handle in self.roi_heart.getHandles():
+            handle.setVisible(editable)
+        self.roi_heart.show()
+
+    def save_heart_roi(self):
+        if self.diagnostics.image != "unprocessed":
+            return
+        height, width = self.current_image.shape[:2]
+        x, y = self.roi_heart.pos()
+        w, h = self.roi_heart.size()
+        self.heart_params.roi_bounds = (
+            x / width, y / height, (x + w) / width, (y + h) / height
+        )
+
+
 class EyeTrackingSelection(CameraSelection):
     def __init__(self, **kwargs):
         """ """

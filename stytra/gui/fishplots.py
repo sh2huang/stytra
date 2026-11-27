@@ -100,10 +100,14 @@ class TailStreamPlot(QWidget):
     def update(self):
         if not self.isVisible():
             return
-        data_array = np.array(self.acc.stored_data[-self.n_points :])
-        if len(data_array) > 0:
+        data = self.acc.stored_data[-self.n_points :]
+        if data:
+            angle_columns = [
+                i for i, name in enumerate(data[-1]._fields) if name.startswith("theta_")
+            ]
+            angles = np.asarray(data)[:, angle_columns]
             self.image_item.setImage(
-                image=np.diff(data_array[:, 1:], axis=1).T, autoLevels=False
+                image=np.diff(angles, axis=1).T, autoLevels=False
             )
 
 

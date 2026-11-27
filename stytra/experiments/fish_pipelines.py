@@ -3,9 +3,11 @@ from stytra.tracking.preprocessing import Prefilter, BackgroundSubtractor
 from stytra.tracking.tail import CentroidTrackingMethod
 from stytra.tracking.fish import FishTrackingMethod
 from stytra.tracking.eyes import EyeTrackingMethod
+from stytra.tracking.heart import HeartTrackingMethod
 from stytra.gui.fishplots import TailStreamPlot, BoutPlot
 from stytra.gui.camera_display import (
     TailTrackingSelection,
+    TailHeartTrackingSelection,
     CameraViewFish,
     EyeTrackingSelection,
     EyeTailTrackingSelection,
@@ -19,6 +21,13 @@ class TailTrackingPipeline(Pipeline):
         self.tailtrack = CentroidTrackingMethod(parent=self.filter)
         self.extra_widget = TailStreamPlot
         self.display_overlay = TailTrackingSelection
+
+
+class TailHeartTrackingPipeline(TailTrackingPipeline):
+    def __init__(self):
+        super().__init__()
+        self.hearttrack = HeartTrackingMethod(parent=self.root)
+        self.display_overlay = TailHeartTrackingSelection
 
 
 class FishTrackingPipeline(Pipeline):
@@ -50,6 +59,7 @@ class EyeTailTrackingPipeline(Pipeline):
 
 pipeline_dict = dict(
     tail=TailTrackingPipeline,
+    tail_heart=TailHeartTrackingPipeline,
     fish=FishTrackingPipeline,
     eyes=EyeTrackingPipeline,
     eyes_tail=EyeTailTrackingPipeline,

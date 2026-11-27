@@ -338,7 +338,10 @@ class TrackingExperiment(CameraVisualExperiment):
             name="tracking",
             experiment=self,
             data_queue=self.tracking_output_queue,
-            monitored_headers=self.pipeline.headers_to_plot,
+            monitored_headers=(
+                self.pipeline.headers_to_plot if self.monitor_traces is None
+                else self.monitor_traces.get("tracking", [])
+            ),
             max_items_per_update=tracking.get("max_items_per_update", 16),
         )
         self.acc_tracking.sig_acc_init.connect(self.refresh_plots)
@@ -368,7 +371,12 @@ class TrackingExperiment(CameraVisualExperiment):
             est = est_type
 
         if est is not None:
-            self.estimator_log = EstimatorLog(experiment=self)
+            self.estimator_log = EstimatorLog(
+                experiment=self, name="estimator",
+                monitored_headers=(
+                    None if self.monitor_traces is None else self.monitor_traces.get("estimator", [])
+                ),
+            )
             self.estimator = est(
                 self.acc_tracking,
                 experiment=self,
@@ -443,6 +451,7 @@ class TrackingExperiment(CameraVisualExperiment):
 
     def initialize_plots(self) -> None:
         super().initialize_plots()
+        self.protocol_runner.sig_protocol_updated.connect(self.refresh_plots)
         self.refresh_plots()
 
     def refresh_plots(self) -> None:
@@ -451,10 +460,7 @@ class TrackingExperiment(CameraVisualExperiment):
         if self.estimator is not None:
             self.window_main.stream_plot.add_stream(self.estimator_log)
 
-            # We display the stimulus log only if we have vigor estimator, meaning 1D closed-loop experiments
-            self.window_main.stream_plot.add_stream(self.protocol_runner.dynamic_log)
-
-        if self.stim_plot:  # but also if forced:
+        if self.estimator is not None or self.stim_plot or self.monitor_traces is not None:
             self.window_main.stream_plot.add_stream(self.protocol_runner.dynamic_log)
 
     def send_gui_parameters(self) -> None:

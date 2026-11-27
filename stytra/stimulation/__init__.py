@@ -118,7 +118,7 @@ class ProtocolRunner(QObject):
             stimulus.initialise_external(self.experiment)
 
         if self.dynamic_log is None:
-            self.dynamic_log = DynamicLog(self.stimuli, experiment=self.experiment)
+            self.dynamic_log = DynamicLog(self.stimuli, experiment=self.experiment, name="stimulus")
         else:
             self.dynamic_log.update_stimuli(self.stimuli)  # new stimulus log
 

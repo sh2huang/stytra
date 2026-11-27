@@ -489,6 +489,7 @@ class VisualExperiment(Experiment):
         *args,
         calibrator=None,
         stim_plot=False,
+        monitor_traces=None,
         stim_movie_format="h5",
         record_stim_framerate=None,
         display=None,
@@ -501,8 +502,11 @@ class VisualExperiment(Experiment):
             self.calibrator = calibrator
         self.stim_movie_format = stim_movie_format
         self.stim_plot = stim_plot
+        self.monitor_traces = monitor_traces
 
         super().__init__(*args, **kwargs)
+        if monitor_traces is not None:
+            self.protocol_runner.dynamic_log.plot_columns = monitor_traces.get("stimulus", [])
         self.dc.add(self.calibrator)
 
         if display is None:
@@ -592,9 +596,10 @@ class VisualExperiment(Experiment):
 
     def make_window(self):
         """Make experiment GUI, defined in children depending on experiments."""
-        if self.stim_plot:
+        if self.stim_plot or self.monitor_traces is not None:
             self.window_main = DynamicStimExperimentWindow(self)
             self.window_main.stream_plot.add_stream(self.protocol_runner.dynamic_log)
+            self.protocol_runner.sig_protocol_updated.connect(self.window_main.stream_plot.refresh_streams)
             self.gui_timer.start(1000 // 60)
         else:
             self.window_main = VisualExperimentWindow(self)
