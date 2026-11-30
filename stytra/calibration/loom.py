@@ -1,4 +1,4 @@
-"""Protocol-independent setup pattern matching the maximum E10 looms."""
+"""Shared angular-square geometry, rendering and static E10 alignment pattern."""
 
 import numpy as np
 from PyQt5.QtCore import QPointF, QRectF, Qt
@@ -25,6 +25,9 @@ E10_FISH_THETA_RAD = np.pi / 2.0
 
 E10_FRONT_AZIMUTH_DEG = 40
 E10_REAR_AZIMUTH_DEG = 105
+
+BG = (255, 255, 255)
+BLACK = (0, 0, 0)
 
 
 def floor_radius_to_projector_radius(floor_radius_mm):
@@ -73,85 +76,206 @@ def paint_arena_background(p, w, h, mm_px, floor_radius, wall_inner, wall_outer,
     p.drawPath(path)
 
 
+def paint_background(p, w, h, mm_px, arena_height=ARENA_HEIGHT_MM, color=BG):
+    """Illuminate the floor and wall only."""
+    paint_arena_background(
+        p, w, h, mm_px, floor_radius_to_projector_radius(ARENA_RADIUS_MM),
+        wall_height_to_projector_radius(arena_height),
+        wall_height_to_projector_radius(0.0), color,
+    )
+
+
+def create_ring_sector_path(
+    display_width_px,
+    display_height_px,
+    millimeters_per_pixel,
+    center_direction_rad,
+    half_horizontal_angle_rad,
+    inner_radius_mm,
+    outer_radius_mm,
+    number_of_edge_points=181,
+):
+    """Create an annular sector in projector coordinates."""
+    inner_radius_mm = float(inner_radius_mm)
+    outer_radius_mm = float(outer_radius_mm)
+    half_horizontal_angle_rad = float(half_horizontal_angle_rad)
+
+    if outer_radius_mm <= inner_radius_mm or half_horizontal_angle_rad <= 0.0:
+        return QPainterPath()
+
+    center_x_px = float(display_width_px) / 2.0
+    center_y_px = float(display_height_px) / 2.0
+    mm_px = max(float(millimeters_per_pixel), 1e-12)
+
+    edge_angles_rad = np.linspace(
+        float(center_direction_rad) - half_horizontal_angle_rad,
+        float(center_direction_rad) + half_horizontal_angle_rad,
+        int(number_of_edge_points),
+    )
+
+    path = QPainterPath(
+        QPointF(
+            center_x_px + outer_radius_mm * np.cos(edge_angles_rad[0]) / mm_px,
+            center_y_px + outer_radius_mm * np.sin(edge_angles_rad[0]) / mm_px,
+        )
+    )
+
+    for edge_angle_rad in edge_angles_rad[1:]:
+        path.lineTo(
+            QPointF(
+                center_x_px + outer_radius_mm * np.cos(edge_angle_rad) / mm_px,
+                center_y_px + outer_radius_mm * np.sin(edge_angle_rad) / mm_px,
+            )
+        )
+
+    for edge_angle_rad in edge_angles_rad[::-1]:
+        path.lineTo(
+            QPointF(
+                center_x_px + inner_radius_mm * np.cos(edge_angle_rad) / mm_px,
+                center_y_px + inner_radius_mm * np.sin(edge_angle_rad) / mm_px,
+            )
+        )
+
+    path.closeSubpath()
+    return path
+
+
+class AngularSquareRenderer:
+    """Map and draw an angular square without stimulus timing or triggers."""
+
+    def __init__(self, start_angle, end_angle=E10_LOOM_END_DEG,
+                 animal_height=E10_ANIMAL_HEIGHT_MM,
+                 center_elevation_deg=E10_CENTER_ELEVATION_DEG,
+                 arena_height=ARENA_HEIGHT_MM, fish_theta=E10_FISH_THETA_RAD):
+        self.start_angle = float(start_angle)
+        self.end_angle = float(end_angle)
+        self.animal_height = float(animal_height)
+        self.center_elevation_deg = float(center_elevation_deg)
+        self.arena_height = float(arena_height)
+        self.fish_theta = float(fish_theta)
+
+    @property
+    def floor_entry_elevation_deg(self):
+        return -np.rad2deg(np.arctan2(self.animal_height, ARENA_RADIUS_MM))
+
+    @property
+    def max_upper_elevation_deg(self):
+        return np.rad2deg(np.arctan2(
+            self.arena_height - self.animal_height, ARENA_RADIUS_MM,
+        ))
+
+    def wall_elevation_deg(self, half_angle_deg):
+        """Stretch only the upper edge after it enters the wall."""
+        if self.end_angle != E10_LOOM_END_DEG:
+            return half_angle_deg
+        anchor = max(
+            self.start_angle / 2.0,
+            self.floor_entry_elevation_deg - self.center_elevation_deg,
+        )
+        if anchor >= self.end_angle / 2.0:
+            return half_angle_deg
+        excess = np.maximum(half_angle_deg - anchor, 0.0)
+        gain = E10_UPPER_EDGE_STRETCH_DEG / (self.end_angle / 2.0 - anchor)
+        return half_angle_deg + excess * gain
+
+    def geometry(self, size_deg):
+        """Return the common wall and floor boundaries in projector coordinates."""
+        half_angle_deg = float(size_deg) / 2.0
+        beta = np.deg2rad(half_angle_deg)
+        h_eye = self.animal_height
+        arena_height = self.arena_height
+        if not 0.0 < beta < np.pi / 2.0:
+            raise ValueError("half_angle_rad must lie between 0 and pi/2")
+        if not 0.0 < h_eye < arena_height:
+            raise ValueError("animal_height_mm must lie inside the wall height")
+
+        wall_half_deg = self.wall_elevation_deg(half_angle_deg)
+        center = np.deg2rad(self.center_elevation_deg)
+        lower = center - beta
+        upper = center + beta
+        wall_upper = center + np.deg2rad(wall_half_deg)
+        requested_wall_lower_height_mm = h_eye + ARENA_RADIUS_MM * np.tan(lower)
+        requested_wall_upper_height_mm = h_eye + ARENA_RADIUS_MM * np.tan(wall_upper)
+
+        wall_lower_height_mm = float(np.clip(requested_wall_lower_height_mm, 0.0, arena_height))
+        wall_upper_height_mm = float(np.clip(requested_wall_upper_height_mm, 0.0, arena_height))
+
+        floor_entry = -np.arctan2(h_eye, ARENA_RADIUS_MM)
+        floor_is_visible = lower < floor_entry
+        floor_inner_radius_mm = (
+            h_eye / np.tan(-lower) if floor_is_visible else ARENA_RADIUS_MM
+        )
+        floor_outer_radius_mm = (
+            h_eye / np.tan(-upper) if upper < floor_entry else ARENA_RADIUS_MM
+        )
+
+        return {
+            "half_angle_rad": float(beta),
+            "wall_angle_deg": wall_half_deg + half_angle_deg,
+            "requested_wall_lower_height_mm": float(requested_wall_lower_height_mm),
+            "requested_wall_upper_height_mm": float(requested_wall_upper_height_mm),
+            "wall_lower_height_mm": wall_lower_height_mm,
+            "wall_upper_height_mm": wall_upper_height_mm,
+            "floor_inner_radius_mm": float(floor_inner_radius_mm),
+            "floor_projector_inner_radius_mm": floor_radius_to_projector_radius(floor_inner_radius_mm),
+            "floor_projector_outer_radius_mm": floor_radius_to_projector_radius(floor_outer_radius_mm),
+            "wall_projector_inner_radius_mm": wall_height_to_projector_radius(wall_upper_height_mm),
+            "wall_projector_outer_radius_mm": wall_height_to_projector_radius(wall_lower_height_mm),
+            "floor_is_visible": float(floor_is_visible),
+            "wall_top_is_clipped": float(requested_wall_upper_height_mm > arena_height),
+        }
+
+    def projector_centers(self, angles_deg):
+        return [
+            arena_azimuth_to_projector_angle(
+                self.fish_theta + np.deg2rad(float(angle))
+            )
+            for angle in angles_deg
+        ]
+
+    @staticmethod
+    def regions(geometry):
+        """Return the same nonempty radial sectors for drawing and area."""
+        for surface in ("wall", "floor"):
+            inner = geometry[surface + "_projector_inner_radius_mm"]
+            outer = geometry[surface + "_projector_outer_radius_mm"]
+            if outer > inner:
+                yield inner, outer
+
+    def paint_background(self, p, w, h, mm_px, color=BG):
+        paint_background(p, w, h, mm_px, self.arena_height, color)
+
+    def paint_square(self, p, w, h, mm_px, centers, geometry, color=BLACK):
+        """Draw square sectors over the existing background."""
+        p.setPen(Qt.NoPen)
+        p.setRenderHint(QPainter.Antialiasing, False)
+        p.setBrush(QBrush(QColor(*color)))
+        regions = tuple(self.regions(geometry))
+        for center in centers:
+            for inner, outer in regions:
+                p.drawPath(create_ring_sector_path(
+                    w, h, mm_px, center, geometry["half_angle_rad"], inner, outer,
+                ))
+
+    def projected_area(self, geometry):
+        """Projected area of one square in calibrated projector mm squared."""
+        return geometry["half_angle_rad"] * sum(
+            outer ** 2 - inner ** 2 for inner, outer in self.regions(geometry)
+        )
+
+
 class LoomAlignmentPattern:
-    """Four static maximum looms using the shared E10 calibration parameters."""
+    """Static maximum looms rendered by the same code as the experiment."""
 
     angles_deg = (-E10_REAR_AZIMUTH_DEG, -E10_FRONT_AZIMUTH_DEG,
                   E10_FRONT_AZIMUTH_DEG, E10_REAR_AZIMUTH_DEG)
-    full_angle_deg = E10_LOOM_END_DEG
-    animal_height_mm = E10_ANIMAL_HEIGHT_MM
-    arena_radius_mm = ARENA_RADIUS_MM
-    arena_height_mm = ARENA_HEIGHT_MM
-    center_elevation_deg = E10_CENTER_ELEVATION_DEG
-    fish_theta = E10_FISH_THETA_RAD
 
-    @staticmethod
-    def ring_sector(w, h, mm_px, center, beta, inner_radius, outer_radius):
-        """Map an annular sector to pixels using the current calibrated scale."""
-        angles = np.linspace(center - beta, center + beta, 181)
-        cx, cy = float(w) / 2.0, float(h) / 2.0
-        scale = max(float(mm_px), 1e-12)
-        path = QPainterPath()
-        path.moveTo(
-            QPointF(
-                cx + outer_radius * np.cos(angles[0]) / scale,
-                cy + outer_radius * np.sin(angles[0]) / scale,
-            )
-        )
-        for radius, edge_angles in (
-            (outer_radius, angles[1:]),
-            (inner_radius, angles[::-1]),
-        ):
-            for angle in edge_angles:
-                path.lineTo(
-                    QPointF(
-                        cx + radius * np.cos(angle) / scale,
-                        cy + radius * np.sin(angle) / scale,
-                    )
-                )
-        path.closeSubpath()
-        return path
+    def __init__(self):
+        # The maximum footprint is independent of the expansion start size.
+        self._renderer = AngularSquareRenderer(start_angle=0.0)
+        self._geometry = self._renderer.geometry(self._renderer.end_angle)
+        self._centers = self._renderer.projector_centers(self.angles_deg)
 
     def paint(self, p, w, h, mm_px):
-        """Draw the masked background and maximum loom footprints."""
-        beta = np.deg2rad(self.full_angle_deg) / 2.0
-        center_elevation = np.deg2rad(self.center_elevation_deg)
-        lower = center_elevation - beta
-        upper = center_elevation + beta
-        floor_entry = -np.arctan2(self.animal_height_mm, self.arena_radius_mm)
-        wall_upper_angle = (
-            upper + np.deg2rad(E10_UPPER_EDGE_STRETCH_DEG)
-            if upper > floor_entry and self.full_angle_deg == E10_LOOM_END_DEG else upper
-        )
-        wall_lower = np.clip(self.animal_height_mm + self.arena_radius_mm * np.tan(lower), 0, self.arena_height_mm)
-        wall_upper = np.clip(self.animal_height_mm + self.arena_radius_mm * np.tan(wall_upper_angle), 0, self.arena_height_mm)
-        wall_inner = wall_height_to_projector_radius(wall_upper)
-        wall_outer = wall_height_to_projector_radius(wall_lower)
-        floor_inner = (
-            self.animal_height_mm / np.tan(-lower)
-            if lower < floor_entry else self.arena_radius_mm
-        )
-        floor_outer = (
-            self.animal_height_mm / np.tan(-upper)
-            if upper < floor_entry else self.arena_radius_mm
-        )
-
-        paint_arena_background(
-            p, w, h, mm_px, floor_radius_to_projector_radius(self.arena_radius_mm),
-            wall_height_to_projector_radius(self.arena_height_mm),
-            wall_height_to_projector_radius(0.0), (255, 255, 255),
-        )
-        p.setBrush(QBrush(QColor(0, 0, 0)))
-        for angle in self.angles_deg:
-            center = arena_azimuth_to_projector_angle(
-                self.fish_theta + np.deg2rad(angle)
-            )
-            p.drawPath(self.ring_sector(w, h, mm_px, center, beta, wall_inner, wall_outer))
-            if floor_inner < floor_outer:
-                p.drawPath(
-                    self.ring_sector(
-                        w, h, mm_px, center, beta,
-                        floor_radius_to_projector_radius(floor_inner),
-                        floor_radius_to_projector_radius(floor_outer),
-                    )
-                )
+        self._renderer.paint_background(p, w, h, mm_px)
+        self._renderer.paint_square(p, w, h, mm_px, self._centers, self._geometry)
