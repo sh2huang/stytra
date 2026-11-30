@@ -15,6 +15,7 @@ from PyQt5.QtWidgets import (
 
 from lightparam.param_qt import ParametrizedWidget, Param
 from stytra.calibration.loom import LoomAlignmentPattern
+from stytra.stimulation.idle_background import paint_idle_background
 
 
 class StimulusDisplayWindow(ParametrizedWidget):
@@ -238,8 +239,13 @@ class StimDisplayWidget:
                 except AttributeError:
                     pass
             else:
-                p.setBrush(QBrush(QColor(*self.idle_background_color)))
-                p.drawRect(QRectF(-1.0, -1.0, float(w) + 2.0, float(h) + 2.0))
+                p.save()
+                paint_idle_background(
+                    p, w, h,
+                    self.calibrator.mm_px if self.calibrator is not None else None,
+                    self.idle_background_color,
+                )
+                p.restore()
                 p.setRenderHint(QPainter.SmoothPixmapTransform, 1)
                 if self.img is not None:
                     p.drawImage(QPointF(0.0, 0.0), self.img)
