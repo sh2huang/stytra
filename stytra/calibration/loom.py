@@ -1,4 +1,4 @@
-"""Protocol-independent setup pattern matching the four maximum E10 loom3 looms."""
+"""Protocol-independent setup pattern matching the maximum E10 looms."""
 
 import numpy as np
 from PyQt5.QtCore import QPointF, QRectF, Qt
@@ -7,21 +7,35 @@ from PyQt5.QtGui import QBrush, QColor, QPainter, QPainterPath
 
 E10_LOOM_END_DEG = 60.0
 E10_UPPER_ELEVATION_DEG = 33.0
+E10_ARENA_HEIGHT_MM = 12.0
+E10_CENTER_ELEVATION_DEG = -15.0
+
+
+def paint_arena_background(p, w, h, mm_px, floor_radius, wall_inner, wall_outer, color):
+    """Draw the valid floor disk and wall annulus on black."""
+    p.setPen(Qt.NoPen)
+    p.setRenderHint(QPainter.Antialiasing, False)
+    p.setBrush(QBrush(QColor(0, 0, 0)))
+    p.drawRect(QRectF(-1.0, -1.0, float(w) + 2.0, float(h) + 2.0))
+    path = QPainterPath()
+    path.setFillRule(Qt.OddEvenFill)
+    center = QPointF(float(w) / 2.0, float(h) / 2.0)
+    for radius in (floor_radius, wall_inner, wall_outer):
+        radius_px = radius / mm_px
+        path.addEllipse(center, radius_px, radius_px)
+    p.setBrush(QBrush(QColor(*color)))
+    p.drawPath(path)
 
 
 class LoomAlignmentPattern:
-    """Four static 60-degree squares on the 18 mm radius cylindrical arena.
-
-    The eye is 4 mm above the floor. The 38 mm projector radius maps to the
-    bottom of the wall, with 1:1 wall and floor mapping, as in the E10 setup.
-    These fixed reference dimensions do not depend on the selected protocol.
-    """
+    """Four static maximum looms using the shared E10 calibration parameters."""
 
     angles_deg = (-105.0, -40.0, 40.0, 105.0)
     full_angle_deg = E10_LOOM_END_DEG
     animal_height_mm = 4.0
     arena_radius_mm = 18.0
-    arena_height_mm = 18.0
+    arena_height_mm = E10_ARENA_HEIGHT_MM
+    center_elevation_deg = E10_CENTER_ELEVATION_DEG
     projector_radius_mm = 38.0
 
     @staticmethod
@@ -52,29 +66,42 @@ class LoomAlignmentPattern:
         return path
 
     def paint(self, p, w, h, mm_px):
-        """Draw white background and the four black wall-and-floor shadows."""
+        """Draw the masked background and maximum loom footprints."""
         beta = np.deg2rad(self.full_angle_deg) / 2.0
-        upper = np.deg2rad(E10_UPPER_ELEVATION_DEG)
-        wall_lower = np.clip(self.animal_height_mm - self.arena_radius_mm * np.tan(beta), 0, self.arena_height_mm)
-        wall_upper = np.clip(self.animal_height_mm + self.arena_radius_mm * np.tan(upper), 0, self.arena_height_mm)
+        center_elevation = np.deg2rad(self.center_elevation_deg)
+        lower = center_elevation - beta
+        upper = center_elevation + beta
+        floor_entry = -np.arctan2(self.animal_height_mm, self.arena_radius_mm)
+        wall_upper_angle = (
+            center_elevation + np.deg2rad(E10_UPPER_ELEVATION_DEG)
+            if upper > floor_entry else upper
+        )
+        wall_lower = np.clip(self.animal_height_mm + self.arena_radius_mm * np.tan(lower), 0, self.arena_height_mm)
+        wall_upper = np.clip(self.animal_height_mm + self.arena_radius_mm * np.tan(wall_upper_angle), 0, self.arena_height_mm)
         wall_inner = self.projector_radius_mm - wall_upper
         wall_outer = self.projector_radius_mm - wall_lower
-        floor_inner = np.clip(
-            self.animal_height_mm / np.tan(beta), 0, self.arena_radius_mm
+        floor_inner = (
+            self.animal_height_mm / np.tan(-lower)
+            if lower < floor_entry else self.arena_radius_mm
+        )
+        floor_outer = (
+            self.animal_height_mm / np.tan(-upper)
+            if upper < floor_entry else self.arena_radius_mm
         )
 
-        p.setRenderHint(QPainter.Antialiasing, False)
-        p.setPen(Qt.NoPen)
-        p.setBrush(QBrush(QColor(255, 255, 255)))
-        p.drawRect(QRectF(-1.0, -1.0, float(w) + 2.0, float(h) + 2.0))
+        paint_arena_background(
+            p, w, h, mm_px, self.arena_radius_mm,
+            self.projector_radius_mm - self.arena_height_mm,
+            self.projector_radius_mm, (255, 255, 255),
+        )
         p.setBrush(QBrush(QColor(0, 0, 0)))
         for angle in self.angles_deg:
             # E10 orientation: fish heading pi/2 plus projector offset pi.
             center = 1.5 * np.pi + np.deg2rad(angle)
             p.drawPath(self.ring_sector(w, h, mm_px, center, beta, wall_inner, wall_outer))
-            if floor_inner < self.arena_radius_mm:
+            if floor_inner < floor_outer:
                 p.drawPath(
                     self.ring_sector(
-                        w, h, mm_px, center, beta, floor_inner, self.arena_radius_mm
+                        w, h, mm_px, center, beta, floor_inner, floor_outer
                     )
                 )
