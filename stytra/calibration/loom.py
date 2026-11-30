@@ -5,11 +5,57 @@ from PyQt5.QtCore import QPointF, QRectF, Qt
 from PyQt5.QtGui import QBrush, QColor, QPainter, QPainterPath
 
 
+# Physical setup and projector calibration
+ARENA_RADIUS_MM = 18.0
+ARENA_HEIGHT_MM = 12.0
+PROJECTION_DIAMETER_MM = 76.0
+PROJECTION_RADIUS_MM = PROJECTION_DIAMETER_MM / 2.0
+FLOOR_PROJECTOR_MM_PER_FLOOR_MM = 1.0
+WALL_PROJECTOR_RADIUS_AT_Z0_MM = PROJECTION_RADIUS_MM
+WALL_MM_PER_PROJECTOR_MM = 1.0
+PROJECTOR_AZIMUTH_SIGN = 1.0
+PROJECTOR_AZIMUTH_OFFSET_RAD = np.pi
+
+# Reference geometry shared by the static alignment pattern and final protocol.
 E10_LOOM_END_DEG = 60.0
-E10_UPPER_ELEVATION_DEG = 33.0
-E10_ARENA_HEIGHT_MM = 12.0
+E10_UPPER_EDGE_STRETCH_DEG = 3.0
 E10_ANIMAL_HEIGHT_MM = 2.0
 E10_CENTER_ELEVATION_DEG = -15.0
+E10_FISH_THETA_RAD = np.pi / 2.0
+
+# Retain the previous calibration names for existing callers.
+E10_ARENA_HEIGHT_MM = ARENA_HEIGHT_MM
+E10_UPPER_ELEVATION_DEG = E10_LOOM_END_DEG / 2.0 + E10_UPPER_EDGE_STRETCH_DEG
+
+
+def floor_radius_to_projector_radius(floor_radius_mm):
+    return float(floor_radius_mm) * FLOOR_PROJECTOR_MM_PER_FLOOR_MM
+
+
+def wall_height_to_projector_radius(wall_height_mm):
+    return WALL_PROJECTOR_RADIUS_AT_Z0_MM - (
+        float(wall_height_mm) / WALL_MM_PER_PROJECTOR_MM
+    )
+
+
+def arena_azimuth_to_projector_angle(arena_azimuth_rad):
+    return PROJECTOR_AZIMUTH_OFFSET_RAD + PROJECTOR_AZIMUTH_SIGN * float(arena_azimuth_rad)
+
+
+def projection_calibration_metadata(end_angle):
+    """Record the calibration used for each stimulus in the static stimulus log."""
+    return dict(
+        arena_radius_mm=ARENA_RADIUS_MM,
+        projection_diameter_mm=PROJECTION_DIAMETER_MM,
+        floor_projector_mm_per_floor_mm=FLOOR_PROJECTOR_MM_PER_FLOOR_MM,
+        wall_projector_radius_at_z0_mm=WALL_PROJECTOR_RADIUS_AT_Z0_MM,
+        wall_mm_per_projector_mm=WALL_MM_PER_PROJECTOR_MM,
+        projector_azimuth_sign=PROJECTOR_AZIMUTH_SIGN,
+        projector_azimuth_offset_rad=PROJECTOR_AZIMUTH_OFFSET_RAD,
+        upper_edge_stretch_deg=(
+            E10_UPPER_EDGE_STRETCH_DEG if end_angle == E10_LOOM_END_DEG else 0.0
+        ),
+    )
 
 
 def paint_arena_background(p, w, h, mm_px, floor_radius, wall_inner, wall_outer, color):
@@ -34,10 +80,11 @@ class LoomAlignmentPattern:
     angles_deg = (-105.0, -40.0, 40.0, 105.0)
     full_angle_deg = E10_LOOM_END_DEG
     animal_height_mm = E10_ANIMAL_HEIGHT_MM
-    arena_radius_mm = 18.0
-    arena_height_mm = E10_ARENA_HEIGHT_MM
+    arena_radius_mm = ARENA_RADIUS_MM
+    arena_height_mm = ARENA_HEIGHT_MM
     center_elevation_deg = E10_CENTER_ELEVATION_DEG
-    projector_radius_mm = 38.0
+    fish_theta = E10_FISH_THETA_RAD
+    projector_radius_mm = PROJECTION_RADIUS_MM
 
     @staticmethod
     def ring_sector(w, h, mm_px, center, beta, inner_radius, outer_radius):
@@ -74,13 +121,13 @@ class LoomAlignmentPattern:
         upper = center_elevation + beta
         floor_entry = -np.arctan2(self.animal_height_mm, self.arena_radius_mm)
         wall_upper_angle = (
-            center_elevation + np.deg2rad(E10_UPPER_ELEVATION_DEG)
-            if upper > floor_entry else upper
+            upper + np.deg2rad(E10_UPPER_EDGE_STRETCH_DEG)
+            if upper > floor_entry and self.full_angle_deg == E10_LOOM_END_DEG else upper
         )
         wall_lower = np.clip(self.animal_height_mm + self.arena_radius_mm * np.tan(lower), 0, self.arena_height_mm)
         wall_upper = np.clip(self.animal_height_mm + self.arena_radius_mm * np.tan(wall_upper_angle), 0, self.arena_height_mm)
-        wall_inner = self.projector_radius_mm - wall_upper
-        wall_outer = self.projector_radius_mm - wall_lower
+        wall_inner = wall_height_to_projector_radius(wall_upper)
+        wall_outer = wall_height_to_projector_radius(wall_lower)
         floor_inner = (
             self.animal_height_mm / np.tan(-lower)
             if lower < floor_entry else self.arena_radius_mm
@@ -91,18 +138,21 @@ class LoomAlignmentPattern:
         )
 
         paint_arena_background(
-            p, w, h, mm_px, self.arena_radius_mm,
-            self.projector_radius_mm - self.arena_height_mm,
-            self.projector_radius_mm, (255, 255, 255),
+            p, w, h, mm_px, floor_radius_to_projector_radius(self.arena_radius_mm),
+            wall_height_to_projector_radius(self.arena_height_mm),
+            wall_height_to_projector_radius(0.0), (255, 255, 255),
         )
         p.setBrush(QBrush(QColor(0, 0, 0)))
         for angle in self.angles_deg:
-            # E10 orientation: fish heading pi/2 plus projector offset pi.
-            center = 1.5 * np.pi + np.deg2rad(angle)
+            center = arena_azimuth_to_projector_angle(
+                self.fish_theta + np.deg2rad(angle)
+            )
             p.drawPath(self.ring_sector(w, h, mm_px, center, beta, wall_inner, wall_outer))
             if floor_inner < floor_outer:
                 p.drawPath(
                     self.ring_sector(
-                        w, h, mm_px, center, beta, floor_inner, floor_outer
+                        w, h, mm_px, center, beta,
+                        floor_radius_to_projector_radius(floor_inner),
+                        floor_radius_to_projector_radius(floor_outer),
                     )
                 )
