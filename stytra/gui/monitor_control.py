@@ -313,15 +313,10 @@ class ProjectorAndCalibrationWidget(QWidget):
         self.widget_proj_viewer.sig_roi_changed.connect(self.update_projection)
         self.button_show_looms = QPushButton("Show loom positions", self)
         self.button_show_looms.setCheckable(True)
-        tracking = experiment.arguments.get("tracking", {})
-        embedded = tracking.get("embedded", not isinstance(self.calibrator, CircleCalibrator))
-        self.loom_alignment_available = (
-            experiment.display_config.get("arena_profile") == "2p" and embedded
-        )
-        self.button_show_looms.setEnabled(self.loom_alignment_available)
+        self.loom_alignment_available = experiment.arguments.get("tracking", {}).get("embedded", True)
         self.button_show_looms.setVisible(self.loom_alignment_available)
         self.button_show_looms.setToolTip(
-            "Show the maximum loom positions for embedded 2P setup alignment."
+            "Show the maximum loom positions for embedded setup alignment."
         )
         self.button_show_looms.toggled.connect(self.toggle_loom_alignment)
         runner = self.experiment.protocol_runner
@@ -353,8 +348,7 @@ class ProjectorAndCalibrationWidget(QWidget):
             self.layout_calibrate.setContentsMargins(12, 0, 12, 12)
             self.container_layout.addLayout(self.layout_calibrate)
 
-        if self.loom_alignment_available:
-            actions.addWidget(self.button_show_looms)
+        actions.addWidget(self.button_show_looms)
         actions.addWidget(self.spin_idle_background)
         self.setLayout(self.container_layout)
 

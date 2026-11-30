@@ -265,10 +265,8 @@ class StimDisplayWidget:
         self.paint_loom_alignment(p, w, h)
 
     def set_loom_alignment(self, enabled):
-        """Show the static loom alignment pattern for the 2P setup."""
-        self.loom_alignment_pattern = (
-            LoomAlignmentPattern() if enabled and self.arena_profile == "2p" else None
-        )
+        """Show the static loom alignment pattern while idle."""
+        self.loom_alignment_pattern = LoomAlignmentPattern() if enabled else None
         self.update()
 
     def paint_loom_alignment(self, p, w, h):

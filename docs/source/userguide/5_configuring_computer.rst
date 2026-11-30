@@ -65,7 +65,7 @@ of the local setup configuration. For example, on a 2P setup:
     }
 
 The 2P profile uses the calibrated arena mask. Show loom positions is displayed
-only for embedded 2P experiments.
+only for embedded experiments.
 The FS profile ("fs") currently uses a full-field background, as does the
 default profile ("full_field"). Idle brightness is adjustable from 0 to
 255; zero makes the idle screen black. The previous idle-background checkbox
