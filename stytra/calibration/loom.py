@@ -23,9 +23,8 @@ E10_ANIMAL_HEIGHT_MM = 2.0
 E10_CENTER_ELEVATION_DEG = -15.0
 E10_FISH_THETA_RAD = np.pi / 2.0
 
-# Retain the previous calibration names for existing callers.
-E10_ARENA_HEIGHT_MM = ARENA_HEIGHT_MM
-E10_UPPER_ELEVATION_DEG = E10_LOOM_END_DEG / 2.0 + E10_UPPER_EDGE_STRETCH_DEG
+E10_FRONT_AZIMUTH_DEG = 40
+E10_REAR_AZIMUTH_DEG = 105
 
 
 def floor_radius_to_projector_radius(floor_radius_mm):
@@ -77,14 +76,14 @@ def paint_arena_background(p, w, h, mm_px, floor_radius, wall_inner, wall_outer,
 class LoomAlignmentPattern:
     """Four static maximum looms using the shared E10 calibration parameters."""
 
-    angles_deg = (-105.0, -40.0, 40.0, 105.0)
+    angles_deg = (-E10_REAR_AZIMUTH_DEG, -E10_FRONT_AZIMUTH_DEG,
+                  E10_FRONT_AZIMUTH_DEG, E10_REAR_AZIMUTH_DEG)
     full_angle_deg = E10_LOOM_END_DEG
     animal_height_mm = E10_ANIMAL_HEIGHT_MM
     arena_radius_mm = ARENA_RADIUS_MM
     arena_height_mm = ARENA_HEIGHT_MM
     center_elevation_deg = E10_CENTER_ELEVATION_DEG
     fish_theta = E10_FISH_THETA_RAD
-    projector_radius_mm = PROJECTION_RADIUS_MM
 
     @staticmethod
     def ring_sector(w, h, mm_px, center, beta, inner_radius, outer_radius):
