@@ -8,6 +8,7 @@ from PyQt5.QtGui import QBrush, QColor, QPainter, QPainterPath
 E10_LOOM_END_DEG = 60.0
 E10_UPPER_ELEVATION_DEG = 33.0
 E10_ARENA_HEIGHT_MM = 12.0
+E10_ANIMAL_HEIGHT_MM = 2.0
 E10_CENTER_ELEVATION_DEG = -15.0
 
 
@@ -32,7 +33,7 @@ class LoomAlignmentPattern:
 
     angles_deg = (-105.0, -40.0, 40.0, 105.0)
     full_angle_deg = E10_LOOM_END_DEG
-    animal_height_mm = 4.0
+    animal_height_mm = E10_ANIMAL_HEIGHT_MM
     arena_radius_mm = 18.0
     arena_height_mm = E10_ARENA_HEIGHT_MM
     center_elevation_deg = E10_CENTER_ELEVATION_DEG
