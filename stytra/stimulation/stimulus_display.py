@@ -50,7 +50,7 @@ class StimulusDisplayWindow(ParametrizedWidget):
         calibrator,
         record_stim_framerate=None,
         gl=False,
-        idle_background_bright=True,
+        arena_profile="full_field",
         idle_background_level=255,
         **kwargs
     ):
@@ -81,9 +81,10 @@ class StimulusDisplayWindow(ParametrizedWidget):
             calibrator=calibrator,
             protocol_runner=protocol_runner,
             record_stim_framerate=record_stim_framerate,
+            arena_profile=arena_profile,
         )
         self.widget_display.setMaximumSize(2000, 2000)
-        self.widget_display.set_idle_background(idle_background_bright, idle_background_level)
+        self.widget_display.set_idle_background(idle_background_level)
 
         self.pos = Param((0, 0))
         self.size = Param((400, 400))
@@ -113,6 +114,7 @@ class StimulusDisplayOnMainWindow(QWidget):
             calibrator=self.experiment.calibrator,
             protocol_runner=self.experiment.protocol_runner,
             record_stim_framerate=None,
+            arena_profile=self.experiment.display_config.get("arena_profile", "full_field"),
         )
         self.widget_display.idle_background_color = (
             self.experiment.window_display.widget_display.idle_background_color
@@ -164,7 +166,8 @@ class StimDisplayWidget:
 
     """
 
-    def __init__(self, *args, protocol_runner, calibrator, record_stim_framerate):
+    def __init__(self, *args, protocol_runner, calibrator, record_stim_framerate,
+                 arena_profile="full_field"):
         """
         Check ProtocolControlWindow __init__ documentation for description
         of arguments.
@@ -172,6 +175,7 @@ class StimDisplayWidget:
         super().__init__(*args)
 
         self.calibrator = calibrator
+        self.arena_profile = arena_profile
         self.protocol_runner = protocol_runner
         self.record_stim_framerate = record_stim_framerate
 
@@ -244,6 +248,7 @@ class StimDisplayWidget:
                     p, w, h,
                     self.calibrator.mm_px if self.calibrator is not None else None,
                     self.idle_background_color,
+                    self.arena_profile,
                 )
                 p.restore()
                 p.setRenderHint(QPainter.SmoothPixmapTransform, 1)
@@ -260,8 +265,10 @@ class StimDisplayWidget:
         self.paint_loom_alignment(p, w, h)
 
     def set_loom_alignment(self, enabled):
-        """Show the universal static loom alignment pattern while idle."""
-        self.loom_alignment_pattern = LoomAlignmentPattern() if enabled else None
+        """Show the static loom alignment pattern for the 2P setup."""
+        self.loom_alignment_pattern = (
+            LoomAlignmentPattern() if enabled and self.arena_profile == "2p" else None
+        )
         self.update()
 
     def paint_loom_alignment(self, p, w, h):
@@ -274,9 +281,8 @@ class StimDisplayWidget:
         self.fov_mode = mode
         self.update()
 
-    def set_idle_background(self, bright, level=255):
-        """Set the background shown while no protocol is running."""
-        level = level if bright else 0
+    def set_idle_background(self, level=255):
+        """Set the background brightness shown while no protocol is running."""
         self.idle_background_color = (level, level, level)
         self.update()
 
@@ -389,12 +395,14 @@ class StimDisplayWidget:
 
 
 class StimDisplayWidgetConditional(StimDisplayWidget):
-    def __init__(self, *args, protocol_runner, calibrator, record_stim_framerate):
+    def __init__(self, *args, protocol_runner, calibrator, record_stim_framerate,
+                 arena_profile="full_field"):
         super().__init__(
             *args,
             protocol_runner=protocol_runner,
             calibrator=calibrator,
-            record_stim_framerate=record_stim_framerate
+            record_stim_framerate=record_stim_framerate,
+            arena_profile=arena_profile,
         )
         self.button_show_state = True
 

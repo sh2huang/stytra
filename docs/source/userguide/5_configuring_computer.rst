@@ -49,6 +49,27 @@ To use a camera with Stytra, either put it in the stytra_setup_config.json file 
 The priority of the configuration settings is the stytra_setup_config.json (lowest), the stytra_config dictionary in the Protocol class and the keyword arguments when calling Stytra.
 
 
+Arena-specific idle backgrounds
+-------------------------------
+
+Set the hardware profile and idle brightness in the existing display section
+of the local setup configuration. For example, on a 2P setup:
+
+.. code-block:: json
+
+    {
+        "display": {
+            "arena_profile": "2p",
+            "idle_background_level": 255
+        }
+    }
+
+The 2P profile uses the calibrated arena mask and enables Show loom positions.
+The FS profile ("fs") currently uses a full-field background, as does the
+default profile ("full_field"). Idle brightness is adjustable from 0 to
+255; zero makes the idle screen black. The previous idle-background checkbox
+is no longer needed.
+
 Trying example protocols on your setup
 --------------------------------------
 

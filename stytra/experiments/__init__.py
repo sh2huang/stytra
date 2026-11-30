@@ -231,9 +231,7 @@ class Experiment(QObject):
         display_config = config.get("display", {})
         if not isinstance(display_config, dict):
             display_config = {}
-        display_config["idle_background_bright"] = bool(
-            self.display_config.get("idle_background_bright", True)
-        )
+        display_config.pop("idle_background_bright", None)
         config["display"] = display_config
         display_config["idle_background_level"] = self.display_config.get(
             "idle_background_level", 255
@@ -513,23 +511,23 @@ class VisualExperiment(Experiment):
             self.display_config = dict(
                 full_screen=False,
                 gl=True,
-                idle_background_bright=True,
             )
         else:
             self.display_config = dict(display)
-            self.display_config.setdefault("idle_background_bright", True)
             target_fps = self.display_config.get("framerate", 0)
             if target_fps > 0:
                 self.protocol_runner.target_dt = 1000 // target_fps
+        self.display_config.pop("idle_background_bright", None)
+        arena_profile = self.display_config.setdefault("arena_profile", "full_field")
+        if arena_profile not in ("2p", "fs", "full_field"):
+            raise ValueError("arena_profile must be '2p', 'fs' or 'full_field'")
         if not self.offline:
             self.window_display = StimulusDisplayWindow(
                 self.protocol_runner,
                 self.calibrator,
                 gl=self.display_config.get("gl", True),
                 record_stim_framerate=record_stim_framerate,
-                idle_background_bright=self.display_config.get(
-                    "idle_background_bright", True
-                ),
+                arena_profile=arena_profile,
                 idle_background_level=self.display_config.get("idle_background_level", 255),
             )
 

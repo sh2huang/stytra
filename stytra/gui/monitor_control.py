@@ -6,7 +6,6 @@ from PyQt5.QtWidgets import (
     QPushButton,
     QSpinBox,
     QDoubleSpinBox,
-    QCheckBox,
 )
 
 import numpy as np
@@ -314,8 +313,14 @@ class ProjectorAndCalibrationWidget(QWidget):
         self.widget_proj_viewer.sig_roi_changed.connect(self.update_projection)
         self.button_show_looms = QPushButton("Show loom positions")
         self.button_show_looms.setCheckable(True)
+        self.loom_alignment_available = (
+            experiment.display_config.get("arena_profile") == "2p"
+        )
+        self.button_show_looms.setEnabled(self.loom_alignment_available)
         self.button_show_looms.setToolTip(
-            "Show all four loom positions at maximum size for setup alignment."
+            "Show the maximum loom positions for 2P setup alignment."
+            if self.loom_alignment_available else
+            "Loom alignment is currently available only for the 2P setup."
         )
         self.button_show_looms.toggled.connect(self.toggle_loom_alignment)
         runner = self.experiment.protocol_runner
@@ -323,24 +328,17 @@ class ProjectorAndCalibrationWidget(QWidget):
         runner.sig_protocol_finished.connect(lambda: self.enable_setup(True))
         runner.sig_protocol_interrupted.connect(lambda: self.enable_setup(True))
 
-        self.checkbox_bright_idle = QCheckBox("Idle BG")
-        self.checkbox_bright_idle.setToolTip(
-            "Use the selected brightness before and after the protocol; "
-            "leave unchecked for black."
-        )
-        self.checkbox_bright_idle.setChecked(
-            bool(self.experiment.display_config.get("idle_background_bright", True))
-        )
-        self.checkbox_bright_idle.toggled.connect(self.toggle_idle_background)
         self.spin_idle_background = QSpinBox()
         self.spin_idle_background.setRange(0, 255)
+        self.spin_idle_background.setPrefix("Idle BG: ")
+        self.spin_idle_background.setToolTip(
+            "Set idle background brightness; zero is black."
+        )
         self.spin_idle_background.setValue(
             self.experiment.display_config.get("idle_background_level", 255)
         )
         self.spin_idle_background.setKeyboardTracking(False)
-        self.spin_idle_background.valueChanged.connect(
-            lambda: self.toggle_idle_background(self.checkbox_bright_idle.isChecked())
-        )
+        self.spin_idle_background.valueChanged.connect(self.set_idle_background_level)
 
         if isinstance(experiment.calibrator, CircleCalibrator):
             self.layout_calibrate = QHBoxLayout()
@@ -355,7 +353,6 @@ class ProjectorAndCalibrationWidget(QWidget):
             self.container_layout.addLayout(self.layout_calibrate)
 
         actions.addWidget(self.button_show_looms)
-        actions.addWidget(self.checkbox_bright_idle)
         actions.addWidget(self.spin_idle_background)
         self.setLayout(self.container_layout)
 
@@ -487,7 +484,8 @@ class ProjectorAndCalibrationWidget(QWidget):
         self.clear_fov()
         if self.calibrator.enabled:
             self.set_calibration_enabled(False)
-        for widget in (self.button_show_looms, self.calibrate_fov_button,
+        self.button_show_looms.setEnabled(enabled and self.loom_alignment_available)
+        for widget in (self.calibrate_fov_button,
                        self.fov_buttons["original"], *self.measurements,
                        self.widget_proj_viewer, *self.roi_controls):
             widget.setEnabled(enabled)
@@ -500,7 +498,7 @@ class ProjectorAndCalibrationWidget(QWidget):
         """Display static loom silhouettes without starting stimuli or triggers."""
         if enabled:
             runner = self.experiment.protocol_runner
-            if runner.running:
+            if runner.running or not self.loom_alignment_available:
                 self.button_show_looms.setChecked(False)
                 return
             self.clear_fov()
@@ -516,19 +514,16 @@ class ProjectorAndCalibrationWidget(QWidget):
         if preview is not None:
             preview.widget_display.set_loom_alignment(enabled)
 
-    def toggle_idle_background(self, enabled):
-        """Switch idle projector background and persist the choice."""
-        enabled = bool(enabled)
-        level = self.spin_idle_background.value()
-        self.experiment.display_config["idle_background_bright"] = enabled
+    def set_idle_background_level(self, level):
+        """Set idle projector brightness and persist the choice."""
         self.experiment.display_config["idle_background_level"] = level
-        self.experiment.window_display.widget_display.set_idle_background(enabled, level)
+        self.experiment.window_display.widget_display.set_idle_background(level)
 
         # Keep the optional stimulus preview consistent with the projector.
         main_window = getattr(self.experiment, "window_main", None)
         stimulus_display = getattr(main_window, "stimulus_display", None)
         if stimulus_display is not None:
-            stimulus_display.widget_display.set_idle_background(enabled, level)
+            stimulus_display.widget_display.set_idle_background(level)
 
         self.experiment.save_display_setup()
 
