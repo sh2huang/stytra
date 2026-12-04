@@ -183,7 +183,7 @@ class StimDisplayWidget:
         self.calibrating = False
         self.fov_mode = None
         self.frame_buffer = QImage()
-        self.loom_alignment_pattern = None
+        self.alignment_pattern = None
         self.idle_background_color = (0, 0, 0)
         self.dims = None
 
@@ -262,17 +262,38 @@ class StimDisplayWidget:
         if self.fov_mode == "corrected":
             self.paint_fov_calibration_pattern(p, h, w)
 
-        self.paint_loom_alignment(p, w, h)
+        self.paint_alignment(p, w, h)
 
     def set_loom_alignment(self, enabled):
         """Show the static loom alignment pattern while idle."""
-        self.loom_alignment_pattern = LoomAlignmentPattern() if enabled else None
+        pattern = None
+        if enabled:
+            protocol = self.protocol_runner.protocol
+            if getattr(protocol, "floor_only", False):
+                pattern = LoomAlignmentPattern(
+                    start_angle=protocol.start_angle,
+                    end_angle=protocol.end_angle,
+                    start_elevation_angle=protocol.start_elevation_angle,
+                    end_elevation_angle=protocol.end_elevation_angle,
+                    center_elevation_deg=protocol.center_elevation_deg,
+                    animal_height=protocol.animal_height,
+                    arena_height=protocol.arena_height,
+                    fish_theta=protocol.fish_theta,
+                    refraction_correction=protocol.refraction_correction,
+                    floor_only=True,
+                )
+            else:
+                pattern = LoomAlignmentPattern()
+        self.set_alignment_pattern(pattern)
+
+    def set_alignment_pattern(self, pattern):
+        self.alignment_pattern = pattern
         self.update()
 
-    def paint_loom_alignment(self, p, w, h):
-        if self.loom_alignment_pattern is not None and not self.protocol_runner.running:
+    def paint_alignment(self, p, w, h):
+        if self.alignment_pattern is not None and not self.protocol_runner.running:
             p.save()
-            self.loom_alignment_pattern.paint(p, w, h, self.calibrator.mm_px)
+            self.alignment_pattern.paint(p, w, h, self.calibrator.mm_px)
             p.restore()
 
     def set_fov_calibration(self, mode):

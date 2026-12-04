@@ -117,8 +117,9 @@ def projection_calibration_metadata(end_angle, refraction_correction=False, squa
     return metadata
 
 
-def paint_arena_background(p, w, h, mm_px, floor_radius, wall_inner, wall_outer, color):
-    """Draw the valid floor disk and wall annulus on black."""
+def paint_arena_background(p, w, h, mm_px, floor_radius, wall_inner, wall_outer,
+                           color, *, floor_only=False):
+    """Draw the floor disk and optional wall annulus on black."""
     p.setPen(Qt.NoPen)
     p.setRenderHint(QPainter.Antialiasing, False)
     p.setBrush(QBrush(QColor(0, 0, 0)))
@@ -126,19 +127,21 @@ def paint_arena_background(p, w, h, mm_px, floor_radius, wall_inner, wall_outer,
     path = QPainterPath()
     path.setFillRule(Qt.OddEvenFill)
     center = QPointF(float(w) / 2.0, float(h) / 2.0)
-    for radius in (floor_radius, wall_inner, wall_outer):
+    radii = (floor_radius,) if floor_only else (floor_radius, wall_inner, wall_outer)
+    for radius in radii:
         radius_px = radius / mm_px
         path.addEllipse(center, radius_px, radius_px)
     p.setBrush(QBrush(QColor(*color)))
     p.drawPath(path)
 
 
-def paint_background(p, w, h, mm_px, arena_height=ARENA_HEIGHT_MM, color=BG):
-    """Illuminate the floor and wall only."""
+def paint_background(p, w, h, mm_px, arena_height=ARENA_HEIGHT_MM, color=BG,
+                     *, floor_only=False):
+    """Illuminate the calibrated floor and optionally the wall."""
     paint_arena_background(
         p, w, h, mm_px, floor_radius_to_projector_radius(ARENA_RADIUS_MM),
         wall_height_to_projector_radius(arena_height),
-        wall_height_to_projector_radius(0.0), color,
+        wall_height_to_projector_radius(0.0), color, floor_only=floor_only,
     )
 
 
@@ -205,7 +208,7 @@ class AngularSquareRenderer:
                  center_elevation_deg=E10_CENTER_ELEVATION_DEG,
                  arena_height=ARENA_HEIGHT_MM, fish_theta=E10_FISH_THETA_RAD,
                  start_elevation_angle=None, end_elevation_angle=None,
-                 refraction_correction=False):
+                 refraction_correction=False, floor_only=False):
         self.start_angle = float(start_angle)
         self.end_angle = float(end_angle)
         self.animal_height = float(animal_height)
@@ -219,6 +222,7 @@ class AngularSquareRenderer:
             self.end_angle if end_elevation_angle is None else end_elevation_angle
         )
         self.refraction_correction = bool(refraction_correction)
+        self.floor_only = bool(floor_only)
         if not 0.0 <= self.start_angle < self.end_angle < 180.0:
             raise ValueError("Require 0 <= start_angle < end_angle < 180")
         if not 0.0 <= self.start_elevation_angle < self.end_elevation_angle < 180.0:
@@ -359,23 +363,26 @@ class AngularSquareRenderer:
         ]
 
     @staticmethod
-    def regions(geometry):
+    def regions(geometry, *, floor_only=False):
         """Return the same nonempty radial sectors for drawing and area."""
-        for surface in ("wall", "floor"):
+        surfaces = ("floor",) if floor_only else ("wall", "floor")
+        for surface in surfaces:
             inner = geometry[surface + "_projector_inner_radius_mm"]
             outer = geometry[surface + "_projector_outer_radius_mm"]
             if outer > inner:
                 yield inner, outer
 
     def paint_background(self, p, w, h, mm_px, color=BG):
-        paint_background(p, w, h, mm_px, self.arena_height, color)
+        paint_background(
+            p, w, h, mm_px, self.arena_height, color, floor_only=self.floor_only,
+        )
 
     def paint_square(self, p, w, h, mm_px, centers, geometry, color=BLACK):
         """Draw square sectors over the existing background."""
         p.setPen(Qt.NoPen)
         p.setRenderHint(QPainter.Antialiasing, False)
         p.setBrush(QBrush(QColor(*color)))
-        regions = tuple(self.regions(geometry))
+        regions = tuple(self.regions(geometry, floor_only=self.floor_only))
         for center in centers:
             for inner, outer in regions:
                 p.drawPath(create_ring_sector_path(
@@ -385,7 +392,8 @@ class AngularSquareRenderer:
     def projected_area(self, geometry):
         """Projected area of one square in calibrated projector mm squared."""
         return geometry["half_angle_rad"] * sum(
-            outer ** 2 - inner ** 2 for inner, outer in self.regions(geometry)
+            outer ** 2 - inner ** 2
+            for inner, outer in self.regions(geometry, floor_only=self.floor_only)
         )
 
 

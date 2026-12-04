@@ -1,4 +1,4 @@
-from PyQt5.QtCore import Qt, QRectF, pyqtSignal
+from PyQt5.QtCore import Qt, QRectF, QTimer, pyqtSignal
 from PyQt5.QtWidgets import (
     QLabel,
     QWidget,
@@ -12,6 +12,7 @@ import numpy as np
 import pyqtgraph as pg
 
 from stytra.calibration import CircleCalibrator, CalibrationException
+from stytra.calibration.prey import PreyAlignmentPattern
 from PyQt5.QtWidgets import QVBoxLayout, QMessageBox
 
 import cv2
@@ -319,6 +320,12 @@ class ProjectorAndCalibrationWidget(QWidget):
             "Show the maximum loom positions for embedded setup alignment."
         )
         self.button_show_looms.toggled.connect(self.toggle_loom_alignment)
+        self.button_show_prey = QPushButton("Show Prey", self)
+        self.button_show_prey.setCheckable(True)
+        self.button_show_prey.setVisible(self.loom_alignment_available)
+        self.button_show_prey.toggled.connect(self.toggle_prey_alignment)
+        self.prey_preview_timer = QTimer(self)
+        self.prey_preview_timer.timeout.connect(self.refresh_prey_alignment)
         runner = self.experiment.protocol_runner
         runner.sig_protocol_started.connect(lambda: self.enable_setup(False))
         runner.sig_protocol_finished.connect(lambda: self.enable_setup(True))
@@ -349,6 +356,7 @@ class ProjectorAndCalibrationWidget(QWidget):
             self.container_layout.addLayout(self.layout_calibrate)
 
         actions.addWidget(self.button_show_looms)
+        actions.addWidget(self.button_show_prey)
         actions.addWidget(self.spin_idle_background)
         self.setLayout(self.container_layout)
 
@@ -442,6 +450,7 @@ class ProjectorAndCalibrationWidget(QWidget):
     def toggle_calibration(self):
         """ """
         self.button_show_looms.setChecked(False)
+        self.button_show_prey.setChecked(False)
         self.clear_fov()
         if isinstance(self.calibrator, CircleCalibrator):
             frame = self._get_calibration_frame()
@@ -465,6 +474,7 @@ class ProjectorAndCalibrationWidget(QWidget):
     def toggle_fov(self, mode, enabled):
         if enabled:
             self.button_show_looms.setChecked(False)
+            self.button_show_prey.setChecked(False)
             if self.calibrator.enabled:
                 self.set_calibration_enabled(False)
             for other, button in self.fov_buttons.items():
@@ -477,10 +487,12 @@ class ProjectorAndCalibrationWidget(QWidget):
 
     def enable_setup(self, enabled):
         self.button_show_looms.setChecked(False)
+        self.button_show_prey.setChecked(False)
         self.clear_fov()
         if self.calibrator.enabled:
             self.set_calibration_enabled(False)
         self.button_show_looms.setEnabled(enabled and self.loom_alignment_available)
+        self.button_show_prey.setEnabled(enabled and self.loom_alignment_available)
         for widget in (self.calibrate_fov_button,
                        self.fov_buttons["original"], *self.measurements,
                        self.widget_proj_viewer, *self.roi_controls):
@@ -497,6 +509,7 @@ class ProjectorAndCalibrationWidget(QWidget):
             if runner.running or not self.loom_alignment_available:
                 self.button_show_looms.setChecked(False)
                 return
+            self.button_show_prey.setChecked(False)
             self.clear_fov()
             if self.calibrator.enabled:
                 self.set_calibration_enabled(False)
@@ -504,11 +517,38 @@ class ProjectorAndCalibrationWidget(QWidget):
         self.button_show_looms.setText(
             "Hide loom positions" if enabled else "Show loom positions"
         )
-        self.experiment.window_display.widget_display.set_loom_alignment(enabled)
+        for display in self.alignment_displays():
+            display.set_loom_alignment(enabled)
+
+    def alignment_displays(self):
+        yield self.experiment.window_display.widget_display
         main_window = getattr(self.experiment, "window_main", None)
         preview = getattr(main_window, "stimulus_display", None)
         if preview is not None:
-            preview.widget_display.set_loom_alignment(enabled)
+            yield preview.widget_display
+
+    def toggle_prey_alignment(self, enabled):
+        if enabled:
+            if self.experiment.protocol_runner.running or not self.loom_alignment_available:
+                self.button_show_prey.setChecked(False)
+                return
+            self.button_show_looms.setChecked(False)
+            self.clear_fov()
+            if self.calibrator.enabled:
+                self.set_calibration_enabled(False)
+
+        pattern = PreyAlignmentPattern() if enabled else None
+        self.button_show_prey.setText("Hide Prey" if enabled else "Show Prey")
+        for display in self.alignment_displays():
+            display.set_alignment_pattern(pattern)
+        if enabled:
+            self.prey_preview_timer.start(16)
+        else:
+            self.prey_preview_timer.stop()
+
+    def refresh_prey_alignment(self):
+        for display in self.alignment_displays():
+            display.update()
 
     def set_idle_background_level(self, level):
         """Set idle projector brightness and persist the choice."""

@@ -2,6 +2,7 @@
 
 import numpy as np
 import pytest
+from PyQt5.QtGui import QImage, QPainter
 
 from stytra.calibration.loom import (
     AngularSquareRenderer,
@@ -67,3 +68,32 @@ def test_refracted_side_and_seam():
     assert crossing["floor_is_visible"]
     assert crossing["floor_projector_outer_radius_mm"] == 18.0
     assert crossing["wall_lower_height_mm"] == 0.0
+
+
+@pytest.mark.parametrize("floor_only,wall_background,wall_stimulus", [
+    (False, 255, 128),
+    (True, 0, 0),
+])
+def test_floor_only_mask(floor_only, wall_background, wall_stimulus):
+    renderer = AngularSquareRenderer(1.0, floor_only=floor_only)
+    geometry = renderer.geometry(60.0)
+    image = QImage(96, 96, QImage.Format_RGB32)
+    painter = QPainter(image)
+    renderer.paint_background(painter, 96, 96, 1.0)
+    renderer.paint_square(painter, 96, 96, 1.0, [0.0], geometry, (128, 128, 128))
+    painter.end()
+
+    assert image.pixelColor(48, 48).red() == 255
+    assert image.pixelColor(58, 48).red() == 128
+    assert image.pixelColor(70, 48).red() == 0
+    assert image.pixelColor(48, 84).red() == wall_background
+    assert image.pixelColor(84, 48).red() == wall_stimulus
+
+    floor_area = geometry["half_angle_rad"] * (
+        geometry["floor_projector_outer_radius_mm"] ** 2
+        - geometry["floor_projector_inner_radius_mm"] ** 2
+    )
+    if floor_only:
+        assert renderer.projected_area(geometry) == pytest.approx(floor_area)
+    else:
+        assert renderer.projected_area(geometry) > floor_area
